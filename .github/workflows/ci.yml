@@ -25,13 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxi-dev libgl1-mesa-dev xxd xvfb
-
-      # luakit packs the Lua scripts with xxd, which Git for Windows ships.
-      - name: Put xxd on the path
-        if: runner.os == 'Windows'
-        shell: bash
-        run: echo "C:\\Program Files\\Git\\usr\\bin" >> "$GITHUB_PATH"
+            libxcursor-dev libxi-dev libgl1-mesa-dev xvfb
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTERRA_WINDOWED=ON

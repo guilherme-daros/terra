@@ -38,7 +38,7 @@ ctest --test-dir build
 ```
 
 CMake fetches Lua, raylib and PhysFS. Linux also needs
-`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev xxd`.
+`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`.
 Add `-DTERRA_DEV=ON` to read scripts from `game/` instead of packing them into
 the binary.
 
