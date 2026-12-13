@@ -7,6 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(TERRA_DEV "Read Lua scripts from disk instead of packing them into the binary" OFF)
 
+if(MSVC)
+  # Lua raises errors with longjmp, which MSVC runs as an unwind. /EHsc tells the
+  # compiler that extern "C" functions never throw, so it omits what that unwind
+  # needs and the program aborts on the first Lua error.
+  string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+
 include(cmake/deps.cmake)
 include(cmake/assets.cmake)
 
