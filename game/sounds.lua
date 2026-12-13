@@ -1,0 +1,6 @@
+audio.laser("shoot", 600, 150, 0.12)
+audio.laser("enemyShoot", 220, 90, 0.15)
+audio.noise("explosion", 0.35)
+audio.tone("hit", 250, 100, 0.08, "square")
+audio.arpeggio("powerup", { 400, 550, 700, 950 }, 0.25)
+audio.tone("gameover", 300, 60, 0.6, "saw")

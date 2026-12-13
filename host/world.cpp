@@ -24,7 +24,7 @@ auto collides(const Entity &a, const Entity &b) -> bool {
     const bool hostile = static_cast<const Bullet &>(a).hostile;
     return hostile ? b.kind == Kind::player : b.kind == Kind::enemy;
   }
-  return a.kind == Kind::enemy && b.kind == Kind::player;
+  return (a.kind == Kind::enemy || a.kind == Kind::pickup) && b.kind == Kind::player;
 }
 
 }  // namespace
@@ -37,6 +37,39 @@ auto World::define(Definition definition) -> void {
   } else {
     slot = std::make_unique<Definition>(std::move(definition));
   }
+}
+
+auto World::define_weapon(const std::string &id, Weapon weapon) -> void { weapons_[id] = std::move(weapon); }
+
+auto World::define_ship(Ship ship) -> void {
+  for (auto &existing : ships_) {
+    if (existing.id == ship.id) {
+      existing = std::move(ship);
+      return;
+    }
+  }
+  ships_.push_back(std::move(ship));
+}
+
+auto World::ships() const -> std::vector<std::string> {
+  std::vector<std::string> ids;
+  for (const auto &ship : ships_) ids.push_back(ship.id);
+  return ids;
+}
+
+auto World::ship(std::string_view id) const -> const Ship & {
+  for (const auto &ship : ships_) {
+    if (ship.id == id) return ship;
+  }
+  throw luakit::Error("no ship called '" + std::string(id) + "'");
+}
+
+auto World::powerups() const -> std::vector<std::string> {
+  std::vector<std::string> ids;
+  for (const auto &[id, definition] : definitions_) {
+    if (definition->kind == Kind::pickup) ids.push_back(id);
+  }
+  return ids;
 }
 
 auto World::find(std::string_view id) const -> const Definition & {
@@ -53,6 +86,7 @@ auto World::spawn(std::string_view id, float x, float y) -> Entity * {
   switch (definition.kind) {
     case Kind::player: slot->entity = std::make_unique<Player>(); break;
     case Kind::bullet: slot->entity = std::make_unique<Bullet>(); break;
+    case Kind::pickup: slot->entity = std::make_unique<Pickup>(); break;
     case Kind::enemy: {
       auto enemy = std::make_unique<Enemy>();
       enemy->hp = definition.hp;
@@ -74,6 +108,7 @@ auto World::spawn(std::string_view id, float x, float y) -> Entity * {
     case Kind::player: slot->pin = pin_as<Player>(L_, entity); break;
     case Kind::bullet: slot->pin = pin_as<Bullet>(L_, entity); break;
     case Kind::enemy: slot->pin = pin_as<Enemy>(L_, entity); break;
+    case Kind::pickup: slot->pin = pin_as<Pickup>(L_, entity); break;
   }
 
   slots_.push_back(std::move(slot));
@@ -91,13 +126,39 @@ auto World::step(float dt, const luakit::Function &collide) -> void {
     entity.y += entity.vy * dt;
     const Definition &definition = *slots_[i]->definition;
     if (definition.update) definition.update.call<void>(&entity, dt);
+    if (entity.kind == Kind::player && entity.alive) run_player(static_cast<Player &>(entity), dt);
   }
 
   for (const auto &[a, b] : collisions()) {
-    if (a->alive && b->alive) collide.call<void>(a, b);
+    if (!a->alive || !b->alive) continue;
+    if (a->kind == Kind::pickup) {
+      const Definition &definition = find(a->type);
+      if (definition.apply) definition.apply.call<void>(b);
+      a->destroy();
+    } else {
+      collide.call<void>(a, b);
+    }
   }
 
   sweep();
+}
+
+auto World::run_player(Player &player, float dt) -> void {
+  player.invulnerable = std::max(0.0F, player.invulnerable - dt);
+  player.shield = std::max(0.0F, player.shield - dt);
+  player.cooldown -= dt;
+  if (player.weapon_time > 0.0F) {
+    player.weapon_time -= dt;
+    if (player.weapon_time <= 0.0F) {
+      player.weapon_time = 0.0F;
+      player.weapon.clear();
+    }
+  }
+  if (!player.firing || player.cooldown > 0.0F) return;
+  const auto it = weapons_.find(player.weapon.empty() ? std::string("single") : player.weapon);
+  if (it == weapons_.end()) throw luakit::Error("no weapon called '" + player.weapon + "'");
+  player.cooldown = it->second.interval;
+  it->second.fire.call<void>(&player);
 }
 
 auto World::collisions() const -> std::vector<std::pair<Entity *, Entity *>> {
@@ -154,16 +215,30 @@ auto World::sweep() -> void {
   });
 }
 
-auto World::draw() -> void {
-  for (std::size_t i = 0; i < slots_.size(); ++i) {
-    const Slot &slot = *slots_[i];
-    if (!slot.entity->alive || !slot.definition->draw) continue;
-    rlPushMatrix();
-    rlTranslatef(slot.entity->x, slot.entity->y, 0.0F);
-    rlRotatef(slot.entity->angle * RAD2DEG, 0.0F, 0.0F, 1.0F);
-    slot.definition->draw.call<void>(slot.entity.get());
-    rlPopMatrix();
+auto World::draw_slot(const Slot &slot) -> void {
+  Entity *entity = slot.entity.get();
+  rlPushMatrix();
+  rlTranslatef(entity->x, entity->y, 0.0F);
+  rlRotatef(entity->angle * RAD2DEG, 0.0F, 0.0F, 1.0F);
+  if (slot.definition->draw) slot.definition->draw.call<void>(entity);
+  if (entity->kind == Kind::player) {
+    const auto &hull = static_cast<Player *>(entity)->ship;
+    if (!hull.empty()) ship(hull).draw.call<void>(entity);
   }
+  rlPopMatrix();
+}
+
+auto World::draw(const Particles &particles) -> void {
+  const auto layer = [this](Kind kind) {
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+      if (slots_[i]->entity->alive && slots_[i]->entity->kind == kind) draw_slot(*slots_[i]);
+    }
+  };
+  layer(Kind::bullet);
+  layer(Kind::enemy);
+  layer(Kind::pickup);
+  particles.draw();
+  layer(Kind::player);
 }
 
 auto World::clear() -> void {

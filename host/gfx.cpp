@@ -10,6 +10,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 
+#include "fonts.hpp"
 #include "luakit/enums.hpp"
 #include "luakit/library.hpp"
 
@@ -146,15 +147,25 @@ auto translate(float x, float y) -> void { rlTranslatef(x, y, 0.0F); }
 auto rotate(float radians) -> void { rlRotatef(radians * RAD2DEG, 0.0F, 0.0F, 1.0F); }
 auto scale(float x, float y) -> void { rlScalef(x, y, 1.0F); }
 
-auto print(const std::string &text, float x, float y, int size) -> void {
-  DrawText(text.c_str(), static_cast<int>(x), static_cast<int>(y), size, g_color);
+auto print(const std::string &text, float x, float y, FontId font) -> void { draw_text(font, text, x, y, g_color); }
+
+// Each line of the text is aligned on its own within `limit`.
+auto printf_(const std::string &text, float x, float y, float limit, Align align, FontId font) -> void {
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    std::size_t end = text.find('\n', start);
+    if (end == std::string::npos) end = text.size();
+    const std::string line = text.substr(start, end - start);
+    const float spare = limit - text_width(font, line);
+    const float shift = align == Align::left ? 0.0F : (align == Align::center ? spare / 2.0F : spare);
+    draw_text(font, line, x + shift, y, g_color);
+    y += line_height(font);
+    start = end + 1;
+  }
 }
 
-auto printf_(const std::string &text, float x, float y, float limit, Align align, int size) -> void {
-  const float spare = limit - static_cast<float>(MeasureText(text.c_str(), size));
-  const float shift = align == Align::left ? 0.0F : (align == Align::center ? spare / 2.0F : spare);
-  print(text, x + shift, y, size);
-}
+// A glyph centred on a point, for icons inside circles.
+auto icon(const std::string &glyph, float x, float y, FontId font) -> void { draw_glyph(font, glyph, x, y, g_color); }
 
 }  // namespace
 
@@ -175,6 +186,7 @@ auto open_gfx(luakit::core::State *L) -> int {
       .fn<scale>("scale")
       .fn<print>("print")
       .fn<printf_>("printf")
+      .fn<icon>("icon")
       .build_module();
 }
 

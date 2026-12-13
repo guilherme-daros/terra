@@ -2,18 +2,21 @@
 //
 //   terra                       play
 //   terra --test FILE           run a scripted test with no window
+//   terra --window --test FILE  the same, drawing every frame
 //   terra --frames N            open the window, quit after N frames
 //   terra --screenshot FILE     save the last frame of --frames to FILE
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <string_view>
 
 #include <raylib.h>
 #include <rlgl.h>
 
 #include "engine.hpp"
+#include "fonts.hpp"
 #include "testing.hpp"
 
 namespace {
@@ -23,54 +26,87 @@ constexpr float k_max_dt = 0.05F;
 
 struct Options {
   const char *test = nullptr;
+  bool window = false;
   int frames = 0;
   const char *screenshot = nullptr;
 };
 
 auto parse(int argc, char **argv) -> Options {
   Options options;
-  for (int i = 1; i + 1 < argc; i += 2) {
+  for (int i = 1; i < argc; ++i) {
     const std::string_view flag = argv[i];
-    if (flag == "--test") options.test = argv[i + 1];
-    if (flag == "--frames") options.frames = std::atoi(argv[i + 1]);
-    if (flag == "--screenshot") options.screenshot = argv[i + 1];
+    const char *value = i + 1 < argc ? argv[i + 1] : nullptr;
+    if (flag == "--window") options.window = true;
+    if (flag == "--test" && value != nullptr) options.test = argv[++i];
+    if (flag == "--frames" && value != nullptr) options.frames = std::atoi(argv[++i]);
+    if (flag == "--screenshot" && value != nullptr) options.screenshot = argv[++i];
   }
   return options;
 }
 
-auto run(const Options &options) -> int {
-  terra::Engine engine(luakit::Limits{.memory = std::size_t{256} << 20, .instructions = 10'000'000});
-  engine.load_game();
-  if (options.test != nullptr) return terra::run_test(engine, options.test);
-
-  SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-  InitWindow(static_cast<int>(terra::World::k_width), static_cast<int>(terra::World::k_height), "Cosmic Defender");
-  if (!IsWindowReady()) {
-    std::fputs("terra: could not open a window\n", stderr);
-    return 1;
+// The window and everything that needs one; closed even when a script error
+// unwinds past it.
+class Window {
+ public:
+  explicit Window(terra::Engine &engine) : engine_(engine) {
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_VSYNC_HINT);
+    InitWindow(static_cast<int>(terra::World::k_width), static_cast<int>(terra::World::k_height), "Cosmic Defender");
+    if (!IsWindowReady()) throw luakit::Error("could not open a window");
+    SetExitKey(KEY_NULL);  // the game script decides what Escape does
+    terra::load_fonts();
+    engine_.fx.load();
+    engine_.audio.open();
   }
-  SetExitKey(KEY_NULL);  // the game script decides what Escape does
-  SetTargetFPS(60);
+  Window(const Window &) = delete;
+  auto operator=(const Window &) -> Window & = delete;
+  ~Window() {
+    engine_.audio.close();
+    engine_.fx.unload();
+    terra::unload_fonts();
+    CloseWindow();
+  }
 
-  // Closes the window even when a script error unwinds past this point.
-  struct Window {
-    ~Window() { CloseWindow(); }
-  } window;
-
-  for (int frame = 1; !WindowShouldClose() && !engine.quit; ++frame) {
-    engine.input.poll();
-    engine.update(std::min(GetFrameTime(), k_max_dt));
-
-    const bool last = options.frames > 0 && frame >= options.frames;
+  auto render(const std::string &screenshot) -> void {
     BeginDrawing();
-    engine.draw();
-    if (last && options.screenshot != nullptr) {
+    engine_.fx.begin();
+    engine_.draw();
+    engine_.fx.end(engine_.time);
+    engine_.toast();
+    if (!screenshot.empty()) {
       rlDrawRenderBatchActive();  // flush pending shapes before reading pixels
       const Image image = LoadImageFromScreen();
-      ExportImage(image, options.screenshot);
+      ExportImage(image, screenshot.c_str());
       UnloadImage(image);
     }
     EndDrawing();
+  }
+
+ private:
+  terra::Engine &engine_;
+};
+
+auto run(const Options &options) -> int {
+  terra::Engine engine(luakit::Limits{.memory = std::size_t{256} << 20, .instructions = 10'000'000});
+  engine.load_game();
+
+  if (options.test != nullptr) {
+    if (!options.window) return terra::run_test(engine, options.test, {});
+    Window window(engine);
+    return terra::run_test(engine, options.test, [&](const std::string &shot) { window.render(shot); });
+  }
+
+  Window window(engine);
+  SetTargetFPS(60);
+  for (int frame = 1; !WindowShouldClose() && !engine.quit; ++frame) {
+    engine.input.poll();
+    const auto [x, y] = engine.fx.unwarp(engine.input.mouse_x, engine.input.mouse_y);
+    engine.input.mouse_x = x;
+    engine.input.mouse_y = y;
+    engine.update(std::min(GetFrameTime(), k_max_dt));
+
+    const bool last = options.frames > 0 && frame >= options.frames;
+    window.render(last && options.screenshot != nullptr ? options.screenshot : "");
     if (last) break;
   }
   return 0;

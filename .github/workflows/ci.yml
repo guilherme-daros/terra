@@ -41,6 +41,6 @@ jobs:
       - name: Test without a window
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Open a window under a virtual display
+      - name: Draw every screen under a virtual display
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./build/terra --frames 60
+        run: xvfb-run -a ./build/terra --window --test tests/render.lua

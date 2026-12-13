@@ -1,10 +1,6 @@
 # terra on raylib and luakit
 
-Status: milestone 1 built and run on Linux. The Windows build is untested until CI runs.
-
-The LÖVE files (`main.lua`, `conf.lua`, `src/`, `native/src/`) stay on this branch as
-the porting reference and go after milestone 3. `build_standalone.sh` no longer
-works here, since `CMakeLists.txt` now builds the new game.
+Status: milestones 1 to 3 built. The LÖVE version lives on in `master`'s history.
 
 ## Building
 
