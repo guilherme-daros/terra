@@ -1,35 +1,36 @@
-cmake_minimum_required(VERSION 3.16)
-project(cosmic_native CXX)
+cmake_minimum_required(VERSION 3.25)
+project(terra LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Optimization & SIMD Compiler Flags
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-O3 -march=native -ffast-math)
+option(TERRA_DEV "Read Lua scripts from disk instead of packing them into the binary" OFF)
+
+include(cmake/deps.cmake)
+
+# luakit is header-only. Its own CMakeLists looks for an installed Lua, which we
+# do not want, so only its include directory and embed helper are used.
+set(LUAKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/native/external/luakit/lib")
+include("${LUAKIT_DIR}/cmake/luakit-embed.cmake")
+
+add_executable(terra host/main.cpp host/api.cpp)
+target_include_directories(terra SYSTEM PRIVATE "${LUAKIT_DIR}")
+target_link_libraries(terra PRIVATE lua54 raylib)
+
+if(MSVC)
+  target_compile_options(terra PRIVATE /W4)
+else()
+  target_compile_options(terra PRIVATE -Wall -Wextra)
 endif()
 
-# Include luakit header library
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/native/external/luakit/lib)
-
-# Locate Lua 5.4 include directory
-find_path(LUA_INCLUDE_DIR NAMES lua.h PATH_SUFFIXES lua5.4 lua54 lua)
-
-if(NOT LUA_INCLUDE_DIR)
-    message(FATAL_ERROR "Lua 5.4 header (lua.h) not found!")
+if(TERRA_DEV)
+  set(embed_mode file)
+else()
+  set(embed_mode source)
 endif()
+luakit_embed_dir(TARGET terra SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/game" NAMESPACE game MODE ${embed_mode})
 
-message(STATUS "Found Lua 5.4 Include Dir: ${LUA_INCLUDE_DIR}")
-include_directories(${LUA_INCLUDE_DIR})
-
-# C++ Source Files
-set(SOURCES
-    native/src/audio_synth.cpp
-    native/src/spatial_grid.cpp
-    native/src/starfield.cpp
-    native/src/main_bindings.cpp
-)
-
-add_library(cosmic_native SHARED ${SOURCES})
-set_target_properties(cosmic_native PROPERTIES PREFIX "" OUTPUT_NAME "cosmic_native")
+enable_testing()
+# Runs the game script without opening a window, so it works on CI machines.
+add_test(NAME headless COMMAND terra --headless 120)
