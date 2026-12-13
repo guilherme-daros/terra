@@ -1,6 +1,7 @@
 -- Mods load from folders and zips; a failing one is switched off and the game
 -- carries on.
 return function(t)
+    math.randomseed(1)
     local function loaded(id) assert(mods.error(id) == "", id .. ": " .. mods.error(id)) end
     local function failed(id, why)
         local message = mods.error(id)

@@ -4,6 +4,7 @@ local function clear_enemies()
 end
 
 return function(t)
+    math.randomseed(1) -- drops and spawn points are otherwise different each run
     t.click()
     t.step(1)
     assert(base.state() == "playing" and base.wave() == 1)
@@ -27,7 +28,8 @@ return function(t)
     -- A shielded ship is not hurt, and its weapon reverts in time.
     local rock = world.spawn("asteroid_small", player.x, player.y)
     t.step(2)
-    assert(player.health == 70, "a shielded ship was hurt")
+    -- (The rock may drop a health powerup, so health can only have gone up.)
+    assert(player.health >= 70, "a shielded ship was hurt")
     assert(not pcall(function() return rock.alive end), "a small rock breaks on the shield")
     clear_enemies()
     -- One parked rock holds the wave open while the timers run out.
