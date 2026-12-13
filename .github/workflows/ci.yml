@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # 22.04, so that the packaged Linux binary runs on older systems too.
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -33,7 +34,10 @@ jobs:
         run: echo "C:\\Program Files\\Git\\usr\\bin" >> "$GITHUB_PATH"
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTERRA_WINDOWED=ON
+        env:
+          CC: ${{ runner.os == 'Linux' && 'gcc-12' || '' }}
+          CXX: ${{ runner.os == 'Linux' && 'g++-12' || '' }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -50,3 +54,29 @@ jobs:
       - name: Draw every screen under a virtual display
         if: runner.os == 'Linux'
         run: xvfb-run -a ./build/terra --window --test tests/render.lua
+
+      - name: Package
+        run: cmake --install build --config Release --component game --prefix package/CosmicDefender
+
+      # Headless, from the installed copy, with nothing pointing it at the mods.
+      - name: Check the package
+        shell: bash
+        run: ./package/CosmicDefender/terra --test "$GITHUB_WORKSPACE/tests/package.lua"
+
+      - name: Archive for Linux
+        if: runner.os == 'Linux'
+        working-directory: package
+        run: tar czf CosmicDefender-linux-x86_64.tar.gz CosmicDefender
+
+      - name: Archive for Windows
+        if: runner.os == 'Windows'
+        working-directory: package
+        run: cmake -E tar cf CosmicDefender-windows-x86_64.zip --format=zip CosmicDefender
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CosmicDefender-${{ runner.os }}
+          path: |
+            package/*.tar.gz
+            package/*.zip
+          if-no-files-found: error

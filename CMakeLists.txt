@@ -14,6 +14,11 @@ if(MSVC)
   string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()
 
+# A packaged game should run on a machine that has no compiler runtimes.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)  # also inside the dependencies
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+option(TERRA_WINDOWED "Windows: do not open a console beside the game" OFF)
+
 include(cmake/deps.cmake)
 include(cmake/assets.cmake)
 
@@ -55,6 +60,16 @@ add_custom_command(
   POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/mods" "$<TARGET_FILE_DIR:terra>/mods")
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_link_options(terra PRIVATE -static-libstdc++ -static-libgcc)
+endif()
+if(MSVC AND TERRA_WINDOWED)
+  set_target_properties(terra PROPERTIES WIN32_EXECUTABLE ON)
+  target_link_options(terra PRIVATE /ENTRY:mainCRTStartup)
+endif()
+
+include(cmake/package.cmake)
+
 enable_testing()
 # The committed type definitions must match the bindings.
 add_test(NAME defs COMMAND "${CMAKE_COMMAND}" "-DTERRA=$<TARGET_FILE:terra>" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}"
@@ -66,7 +81,8 @@ add_test(
 set_tests_properties(make-test-mods PROPERTIES FIXTURES_SETUP test-mods)
 # Scripted tests run without a window, so they work on CI machines.
 file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.lua")
-list(FILTER tests EXCLUDE REGEX "/render\\.lua$")  # needs a window
+# render.lua needs a window; package.lua runs against an installed copy.
+list(FILTER tests EXCLUDE REGEX "/(render|package)\\.lua$")
 foreach(test IN LISTS tests)
   get_filename_component(name "${test}" NAME_WE)
   if(name STREQUAL "mods")
