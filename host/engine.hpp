@@ -1,6 +1,8 @@
 #pragma once
 
+#include <deque>
 #include <string>
+#include <vector>
 
 #include "audio.hpp"
 #include "effects.hpp"
@@ -32,10 +34,14 @@ class Engine {
   auto draw() -> void;   // the scene, which post-processing is applied to
   auto toast() -> void;  // drawn on top of the processed picture
   auto shake(float magnitude, float duration) -> void;
+  // A line for the in-game console, also written to stderr.
+  auto note(const std::string &line) -> void;
 
   luakit::Interpreter lua;
   World world;
   Input input;
+  std::deque<std::string> log;  // the console's lines, newest last
+  bool dev = false;             // reload mods whose files change
   Particles particles;
   Starfield stars{World::k_width, World::k_height, 140};
   Audio audio;
@@ -54,9 +60,13 @@ class Engine {
   luakit::Function toast_;
   float shake_time_ = 0.0F;
   float shake_magnitude_ = 0.0F;
+  float since_check_ = 0.0F;
 };
 
 // Registers classes and the world, game, input, app and include globals.
 auto register_api(Engine &engine) -> void;
+
+// Writes Lua type definitions for that API, for mod authors' editors.
+auto emit_defs(const std::string &directory) -> void;
 
 }  // namespace terra

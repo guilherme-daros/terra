@@ -1,0 +1,5 @@
+{
+    "runtime.version": "Lua 5.4",
+    "workspace.library": ["defs"],
+    "diagnostics.globals": ["gfx", "world", "game", "input", "audio", "particles", "app", "include"]
+}

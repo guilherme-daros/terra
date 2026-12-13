@@ -14,6 +14,12 @@ embeds Lua 5.4, with the whole game written in Lua against it.
 | 1-4, C | Choose a ship |
 | P / Esc | Pause |
 | F1 / F2 / F3 | CRT, bloom, chromatic aberration |
+| F4 | Console: mods loaded, errors, `print` |
+
+## Mods
+
+Put a folder or zip in `mods/` beside the game. [mods/README.md](mods/README.md)
+shows how to write one; `terra --dev` reloads mods as you save them.
 
 ## Building
 
@@ -25,7 +31,7 @@ ctest --test-dir build
 ./build/terra
 ```
 
-CMake fetches Lua and raylib. Linux also needs
+CMake fetches Lua, raylib and PhysFS. Linux also needs
 `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev xxd`.
 Add `-DTERRA_DEV=ON` to read scripts from `game/` instead of packing them into
 the binary.
@@ -35,6 +41,7 @@ the binary.
 ```
 host/     C++: window, rendering, sound, entities, collisions, bindings
 game/     Lua: the game itself
+mods/     sample mods, the mod guide, type definitions
 assets/   font and shaders, packed into the binary
 tests/    scripted games, run by `terra --test`
 docs/     design

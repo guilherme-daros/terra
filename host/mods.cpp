@@ -1,7 +1,6 @@
 #include "mods.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
 #include <memory>
 
@@ -70,6 +69,8 @@ auto Mods::load(const std::vector<std::string> &directories) -> void {
     std::error_code error;
     std::vector<fs::path> entries;
     for (const auto &entry : fs::directory_iterator(fs::path(std::u8string(directory.begin(), directory.end())), error)) {
+      // "defs" holds the type definitions shipped beside the sample mods.
+      if (entry.path().filename() == "defs") continue;
       if (entry.is_directory(error) || entry.path().extension() == ".zip") entries.push_back(entry.path());
     }
     std::sort(entries.begin(), entries.end());
@@ -101,12 +102,43 @@ auto Mods::open(const std::string &source, const std::string &mount) -> void {
     mod.version = table.get_or<std::string>("version", "?");
   } catch (const luakit::Error &error) {
     mod.error = error.what();
-    std::fprintf(stderr, "terra: mod %s not loaded: %s\n", mod.source.c_str(), error.what());
+    engine_.note("mod " + mod.name + " not loaded: " + error.what());
     mods_.push_back(std::move(mod));
     return;
   }
+  mod.stamp = stamp_of(source);
   mods_.push_back(std::move(mod));
   start(mods_.back());
+}
+
+// Empty for a zip. Size is included because timestamps can be coarse.
+auto Mods::stamp_of(const std::string &folder) -> std::string {
+  namespace fs = std::filesystem;
+  const fs::path root(std::u8string(folder.begin(), folder.end()));
+  std::error_code error;
+  if (!fs::is_directory(root, error)) return {};
+  std::string stamp;
+  for (fs::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+    if (!it->is_regular_file(error)) continue;
+    const auto changed = it->last_write_time(error).time_since_epoch().count();
+    stamp += std::to_string(changed) + ":" + std::to_string(it->file_size(error)) + ";";
+  }
+  return stamp;
+}
+
+auto Mods::reload_changed() -> void {
+  for (auto &mod : mods_) {
+    if (mod.id.empty() || mod.stamp.empty()) continue;
+    std::string stamp = stamp_of(mod.source);
+    if (stamp == mod.stamp) continue;
+    mod.stamp = std::move(stamp);
+    engine_.note("reloading mod " + mod.id);
+    mod.error.clear();
+    engine_.world.allow_mod(mod.id);
+    engine_.world.begin_reload(mod.id);
+    start(mod);
+    engine_.world.end_reload();
+  }
 }
 
 auto Mods::start(ModInfo &mod) -> void {
@@ -120,7 +152,7 @@ auto Mods::start(ModInfo &mod) -> void {
     furnish_.call<void>(env);
     environments_.insert_or_assign(id, std::move(env));
     include("main.lua");
-    std::fprintf(stderr, "terra: loaded mod %s %s\n", id.c_str(), find(id)->version.c_str());
+    engine_.note("loaded mod " + id + " " + find(id)->version);
   } catch (const luakit::Error &error) {
     disable(id, error.what());
   }
@@ -142,7 +174,7 @@ auto Mods::disable(const std::string &id, const std::string &reason) -> void {
   engine_.world.remove_mod(id);
   environments_.erase(id);
   engine_.lua.gc().collect();
-  std::fprintf(stderr, "terra: mod %s switched off: %s\n", id.c_str(), reason.c_str());
+  engine_.note("mod " + id + " switched off: " + reason);
 }
 
 auto Mods::read_from(const std::string &mount, std::string_view path) const -> std::string {

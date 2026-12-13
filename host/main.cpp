@@ -6,6 +6,8 @@
 //   terra --frames N            open the window, quit after N frames
 //   terra --screenshot FILE     save the last frame of --frames to FILE
 //   terra --mods DIR            load mods from DIR instead of the usual places
+//   terra --dev                 reload mod folders when their files change
+//   terra --emit-defs DIR       write Lua type definitions for mod authors
 
 #include <algorithm>
 #include <cstdio>
@@ -33,6 +35,8 @@ struct Options {
   int frames = 0;
   const char *screenshot = nullptr;
   std::vector<std::string> mods;
+  bool dev = false;
+  const char *defs = nullptr;
 };
 
 auto parse(int argc, char **argv) -> Options {
@@ -41,6 +45,8 @@ auto parse(int argc, char **argv) -> Options {
     const std::string_view flag = argv[i];
     const char *value = i + 1 < argc ? argv[i + 1] : nullptr;
     if (flag == "--window") options.window = true;
+    if (flag == "--dev") options.dev = true;
+    if (flag == "--emit-defs" && value != nullptr) options.defs = argv[++i];
     if (flag == "--test" && value != nullptr) options.test = argv[++i];
     if (flag == "--frames" && value != nullptr) options.frames = std::atoi(argv[++i]);
     if (flag == "--screenshot" && value != nullptr) options.screenshot = argv[++i];
@@ -95,6 +101,11 @@ class Window {
 auto run(const Options &options) -> int {
   terra::Engine engine(luakit::Limits{.memory = std::size_t{256} << 20, .instructions = 10'000'000});
   engine.load_game();
+  if (options.defs != nullptr) {
+    terra::emit_defs(options.defs);
+    return 0;
+  }
+  engine.dev = options.dev;
   engine.load_mods(options.mods.empty() ? terra::Mods::default_directories() : options.mods);
 
   if (options.test != nullptr) {

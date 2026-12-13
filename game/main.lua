@@ -18,6 +18,7 @@ local wave, wave_delay, banner = 1, nil, 0
 local ship_index = 1
 local toast_text, toast_time = "", 0
 local ended_at = 0
+local console = false
 
 local function toast(text)
     toast_text, toast_time = text, 1.5
@@ -45,7 +46,7 @@ local function mod_summary()
     end
     if loaded + failed == 0 then return nil end
     local text = string.format("%d mod%s loaded", loaded, loaded == 1 and "" or "s")
-    if failed > 0 then text = text .. string.format(", %d switched off", failed) end
+    if failed > 0 then text = text .. string.format(", %d switched off (F4 for why)", failed) end
     return text
 end
 
@@ -92,6 +93,7 @@ local keys = {
         toast("Chromatic Aberration: " .. (on and "ON" or "OFF"))
     end,
     c = function() select_ship(ship_index % #world.ships() + 1) end,
+    f4 = function() console = not console end,
 }
 for i = 1, 4 do keys[tostring(i)] = function() select_ship(i) end end
 
@@ -193,5 +195,6 @@ return {
 
     toast = function()
         ui.toast(toast_text, math.min(1, toast_time))
+        if console then ui.console(app.log()) end
     end,
 }

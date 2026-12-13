@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cstdio>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -6,6 +8,7 @@
 #include "engine.hpp"
 #include "gfx.hpp"
 #include "luakit/coroutine.hpp"
+#include "luakit/doc.hpp"
 #include "luakit/function.hpp"
 #include "luakit/variadic.hpp"
 #include "luakit/class.hpp"
@@ -180,6 +183,7 @@ auto mouse_down() -> bool { return g_engine->input.mouse_down; }
 auto mouse_position() -> std::tuple<float, float> { return {g_engine->input.mouse_x, g_engine->input.mouse_y}; }
 
 auto quit() -> void { g_engine->quit = true; }
+auto log_lines() -> std::vector<std::string> { return {g_engine->log.begin(), g_engine->log.end()}; }
 auto time() -> float { return g_engine->time; }
 
 // Runs another file of the base game and returns what it returns.
@@ -294,10 +298,21 @@ auto open_input(luakit::core::State *L) -> int {
 }
 
 auto open_app(luakit::core::State *L) -> int {
-  return luakit::Library(L, "app").fn<quit>("quit").fn<time>("time").fn<include>("include").build_module();
+  return luakit::Library(L, "app").fn<quit>("quit").fn<time>("time").fn<include>("include").fn<log_lines>("log").build_module();
 }
 
 }  // namespace
+
+auto emit_defs(const std::string &directory) -> void {
+  for (const char *module : {"world", "game", "gfx", "input", "audio", "particles", "app"}) {
+    const std::string path = directory + "/" + module + ".lua";
+    const std::unique_ptr<std::FILE, int (*)(std::FILE *)> file(std::fopen(path.c_str(), "wb"), std::fclose);
+    const std::string text = luakit::doc::emit_module(module);
+    if (!file || std::fwrite(text.data(), 1, text.size(), file.get()) != text.size()) {
+      throw luakit::Error("cannot write " + path);
+    }
+  }
+}
 
 auto register_api(Engine &engine) -> void {
   g_engine = &engine;
