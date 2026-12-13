@@ -22,7 +22,8 @@ target_include_directories(terra SYSTEM PRIVATE "${LUAKIT_DIR}")
 target_link_libraries(terra PRIVATE lua54 raylib)
 
 if(MSVC)
-  target_compile_options(terra PRIVATE /W4)
+  target_compile_options(terra PRIVATE /W4 /Zi)
+  target_link_options(terra PRIVATE /DEBUG)  # symbols for crash reports
 else()
   target_compile_options(terra PRIVATE -Wall -Wextra)
 endif()
