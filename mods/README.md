@@ -1,7 +1,9 @@
 # Writing a mod
 
 A mod is a folder, or a zip of one's contents, in `mods/` beside the game (or in
-the game's user data folder). The two here, `wasp` and `aurora`, are complete
+the game's user data folder:
+`~/.local/share/CosmicDefender/mods` on Linux,
+`%APPDATA%\terra\CosmicDefender\mods` on Windows). The two here, `wasp` and `aurora`, are complete
 examples.
 
 ```

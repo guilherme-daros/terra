@@ -21,6 +21,12 @@ embeds Lua 5.4, with the whole game written in Lua against it.
 Put a folder or zip in `mods/` beside the game. [mods/README.md](mods/README.md)
 shows how to write one; `terra --dev` reloads mods as you save them.
 
+## Playing
+
+Every CI run on a pull request or `master` attaches a ready-to-run archive for
+Linux (x86-64, glibc 2.35 or newer) and Windows (x86-64). Unpack it and run
+`terra`.
+
 ## Building
 
 ```sh
