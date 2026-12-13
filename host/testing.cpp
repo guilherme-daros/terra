@@ -1,6 +1,7 @@
 #include "testing.hpp"
 
 #include <cstdio>
+#include <string>
 
 #include "luakit/coroutine.hpp"
 #include "luakit/function.hpp"
@@ -10,6 +11,9 @@ namespace terra {
 namespace {
 
 Engine *g_engine = nullptr;
+std::string g_shot;
+
+auto shot(const std::string &path) -> void { g_shot = path; }  // taken on the next frame
 
 auto step(int frames) -> int { return frames; }  // yields to run_test
 auto hold(Key key, bool down) -> void {
@@ -33,12 +37,13 @@ auto open_test(luakit::core::State *L) -> int {
       .fn<press>("press")
       .fn<click>("click")
       .fn<aim>("aim")
+      .fn<shot>("shot")
       .build_module();
 }
 
 }  // namespace
 
-auto run_test(Engine &engine, const char *path) -> int {
+auto run_test(Engine &engine, const char *path, const Render &render) -> int {
   g_engine = &engine;
   engine.lua.preload({"test", open_test});
   engine.lua.script("test = require('test')", "=test");
@@ -51,6 +56,10 @@ auto run_test(Engine &engine, const char *path) -> int {
   while (frames) {
     for (int i = 0; i < *frames; ++i) {
       engine.update(1.0F / 60.0F);
+      if (render) {
+        render(g_shot);
+        g_shot.clear();
+      }
       engine.input.pressed.clear();
       engine.input.mouse_pressed = false;
     }

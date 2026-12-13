@@ -8,7 +8,7 @@
 
 namespace terra {
 
-enum class Kind { player, enemy, bullet };
+enum class Kind { player, enemy, bullet, pickup };
 
 // Anything that lives in the world. The engine owns entities and lends them to
 // scripts; scripts may also keep their own fields on them.
@@ -37,11 +37,17 @@ struct Player : Entity {
   float health = 100.0F;
   float max_health = 100.0F;
   int lives = 3;
-  float invulnerable = 0.0F;  // seconds during which hits are ignored
+  float invulnerable = 0.0F;  // seconds after a hit or respawn
+  float shield = 0.0F;        // seconds of shield from a powerup
+  std::string ship;           // id of the hull being flown
+  std::string weapon;         // id of the weapon being fired
+  float weapon_time = 0.0F;   // seconds until the default weapon returns
+  bool firing = false;        // the trigger is held
+  float cooldown = 0.0F;
 
   // Returns true if the hit counted.
   auto hurt(float amount) -> bool {
-    if (invulnerable > 0.0F) return false;
+    if (invulnerable > 0.0F || shield > 0.0F) return false;
     health -= amount;
     return true;
   }
@@ -58,6 +64,10 @@ struct Bullet : Entity {
   bool hostile = false;
 };
 
+struct Pickup : Entity {
+  float life = 12.0F;  // seconds before it disappears
+};
+
 }  // namespace terra
 
 template <>
@@ -66,6 +76,7 @@ struct luakit::EnumNames<terra::Kind> {
       {"player", terra::Kind::player},
       {"enemy", terra::Kind::enemy},
       {"bullet", terra::Kind::bullet},
+      {"pickup", terra::Kind::pickup},
   };
 };
 
@@ -86,5 +97,10 @@ struct luakit::Metatable<terra::Enemy> {
 template <>
 struct luakit::Metatable<terra::Bullet> {
   static constexpr const char *k_name = "terra.Bullet";
+  using bases = luakit::Bases<terra::Entity>;
+};
+template <>
+struct luakit::Metatable<terra::Pickup> {
+  static constexpr const char *k_name = "terra.Pickup";
   using bases = luakit::Bases<terra::Entity>;
 };

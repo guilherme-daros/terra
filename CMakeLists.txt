@@ -15,6 +15,7 @@ if(MSVC)
 endif()
 
 include(cmake/deps.cmake)
+include(cmake/assets.cmake)
 
 # luakit is header-only. Its own CMakeLists looks for an installed Lua, which we
 # do not want, so only its include directory and embed helper are used.
@@ -22,7 +23,8 @@ set(LUAKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/native/external/luakit/lib")
 include("${LUAKIT_DIR}/cmake/luakit-embed.cmake")
 
 add_executable(terra host/main.cpp host/api.cpp host/engine.cpp host/gfx.cpp host/input.cpp host/testing.cpp
-  host/world.cpp)
+  host/world.cpp host/audio.cpp host/effects.cpp host/fonts.cpp
+  host/postfx.cpp)
 target_include_directories(terra SYSTEM PRIVATE "${LUAKIT_DIR}")
 target_link_libraries(terra PRIVATE lua54 raylib)
 
@@ -40,9 +42,16 @@ else()
 endif()
 luakit_embed_dir(TARGET terra SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/game" NAMESPACE game MODE ${embed_mode})
 
+foreach(shader copy bloom chromatic crt)
+  terra_embed(terra ${shader}_fs "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/${shader}.fs")
+endforeach()
+terra_embed(terra font_regular_ttf "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/JetBrainsMonoNerdFont-Regular.ttf")
+terra_embed(terra font_bold_ttf "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/JetBrainsMonoNerdFont-Bold.ttf")
+
 enable_testing()
 # Scripted tests run without a window, so they work on CI machines.
 file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.lua")
+list(FILTER tests EXCLUDE REGEX "/render\\.lua$")  # needs a window
 foreach(test IN LISTS tests)
   get_filename_component(name "${test}" NAME_WE)
   add_test(NAME ${name} COMMAND terra --test "${test}")
