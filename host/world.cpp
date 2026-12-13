@@ -13,13 +13,6 @@
 namespace terra {
 namespace {
 
-// Pushes the entity as its concrete class and takes a registry reference to it.
-template <typename T>
-auto pin_as(luakit::core::State *L, Entity *entity) -> luakit::Ref {
-  luakit::Userdata<T>::push_ref(L, static_cast<T *>(entity));
-  return luakit::Ref::pop(L);
-}
-
 // Which pairs matter: the second of each pair is the one being run into.
 auto collides(const Entity &a, const Entity &b) -> bool {
   if (a.kind == Kind::bullet) {
@@ -238,13 +231,6 @@ auto World::spawn(std::string_view id, float x, float y) -> Entity * {
   entity->radius = definition.radius;
   entity->x = x;
   entity->y = y;
-
-  switch (definition.kind) {
-    case Kind::player: slot->pin = pin_as<Player>(L_, entity); break;
-    case Kind::bullet: slot->pin = pin_as<Bullet>(L_, entity); break;
-    case Kind::enemy: slot->pin = pin_as<Enemy>(L_, entity); break;
-    case Kind::pickup: slot->pin = pin_as<Pickup>(L_, entity); break;
-  }
 
   slots_.push_back(std::move(slot));
   // A mod's hook never runs inside someone else's call: its error or runaway

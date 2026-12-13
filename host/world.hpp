@@ -134,8 +134,6 @@ class World {
  private:
   struct Slot {
     std::unique_ptr<Entity> entity;
-    // Keeps the Lua object alive, and with it the fields scripts set on it.
-    luakit::Ref pin;
     const Definition *definition = nullptr;
   };
 
