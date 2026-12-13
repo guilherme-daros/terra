@@ -27,7 +27,7 @@ function ui.hud(player, wave, score, best)
     local y = 40
     if player.weapon_time > 0 then
         colors.set("activeTriple")
-        local label = string.format("%s %s (%ds)", icons.triple, player.weapon:upper(), math.ceil(player.weapon_time))
+        local label = string.format("%s %s (%ds)", icons.triple, player.weapon:match("[^:]*$"):upper(), math.ceil(player.weapon_time))
         gfx.printf(label, 800 - 240, y, 220, "right", "medium")
         y = y + 20
     end
@@ -38,7 +38,11 @@ function ui.hud(player, wave, score, best)
     end
 end
 
-function ui.menu()
+function ui.menu(footnote)
+    if footnote then
+        colors.set("highScoreText")
+        gfx.printf(footnote, 0, 510, 800, "center", "small")
+    end
     local pulse = 1 + 0.04 * math.sin(app.time() * 4)
     gfx.push()
     gfx.translate(400, 175)

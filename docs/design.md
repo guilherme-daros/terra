@@ -1,6 +1,6 @@
 # terra on raylib and luakit
 
-Status: milestones 1 to 3 built. The LÖVE version lives on in `master`'s history.
+Status: milestones 1 to 4 built. The LÖVE version lives on in `master`'s history.
 
 ## Building
 
@@ -74,12 +74,12 @@ wasp.zip
 ```lua
 game.enemy {
   id = "wasp", radius = 10, hp = 1, score = 150,
-  update = function(self, dt) self:chase(game.player(), 220 * dt) end,
-  draw = function(self) gfx.circle("fill", self.x, self.y, self.radius) end,
+  update = function(self, dt) local player = world.player() --[[ steer at it ]] end,
+  draw = function(self) gfx.circle("fill", 0, 0, self.radius) end,
 }
 
 game.wave {
-  after = 3,
+  id = "swarm", after = 2,
   run = function(wave)
     for _ = 1, 8 do
       wave:spawn("wasp")
@@ -89,18 +89,21 @@ game.wave {
 }
 ```
 
-A mod can register enemies, weapons, ships, powerups and waves. It cannot
-replace built-in scripts. The base game registers its content through the same
-calls, so it is the reference example. Ids are namespaced by mod (`wasp:wasp`).
-`api` lets the game refuse a mod written for a different version.
+A mod can register enemies, bullets, weapons, ships, powerups and waves. It
+cannot replace built-in content. The base game registers its own through the same
+calls, so it is the reference example. Ids are namespaced by mod (`wasp:wasp`);
+inside a mod the short name means the mod's own. `api` lets the game refuse a mod
+written for a different version. `mods/wasp` and `mods/aurora` are samples.
 
 ## Running mods safely
 
 - One `Interpreter` with a memory cap and an instruction budget (`Limits`).
 - Each mod gets its own `make_env`: no `io`, `os`, `package`, `require`,
   `debug`, `load`, `dofile` or `loadfile`.
-- Source only. A mod loads its other files with `include("x.lua")`, which reads
-  from its own folder or zip and nowhere else.
+- Source only. A mod runs its other files with `include("x.lua")`, which reads
+  from its own folder or zip and nowhere else. It returns nothing: files share the
+  mod's globals.
+- A mod's `spawn` hook runs at the next frame when the game creates its entity.
 - **The host calls each mod hook itself** through `Function::call`. The budget is
   per call from C++, so a hook called from inside base-game Lua would share the
   game's budget, and its error would abort the whole frame.
@@ -110,6 +113,8 @@ calls, so it is the reference example. Ids are namespaced by mod (`wasp:wasp`).
 Limits of this protection, to state in the player-facing docs:
 
 - The memory cap is shared, so one greedy mod can starve the others.
+- A mod can change anything a script can reach on a game object, including the
+  base game's: mods can cheat, or break the base game's entities.
 - Time inside a single C function is not bounded.
 - Images and sounds from mods are parsed by C decoders.
 - It reduces risk. It is not a guarantee that a hostile mod is harmless.

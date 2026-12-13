@@ -28,3 +28,22 @@ FetchContent_Declare(
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
   SYSTEM)
 FetchContent_MakeAvailable(raylib)
+
+set(PHYSFS_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(PHYSFS_BUILD_TEST OFF CACHE BOOL "" FORCE)
+set(PHYSFS_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(PHYSFS_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+set(PHYSFS_TARGETNAME_UNINSTALL physfs_uninstall CACHE STRING "" FORCE)  # raylib has one too
+# Mods are folders or zips. Every other archive format is code that would parse
+# untrusted files for no reason.
+foreach(format 7Z GRP WAD HOG MVL QPAK SLB ISO9660 VDF)
+  set(PHYSFS_ARCHIVE_${format} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)  # PhysFS asks for an older CMake than CMake 4 accepts
+FetchContent_Declare(
+  physfs
+  URL https://github.com/icculus/physfs/archive/refs/tags/release-3.2.0.tar.gz
+  URL_HASH SHA256=1991500eaeb8d5325e3a8361847ff3bf8e03ec89252b7915e1f25b3f8ab5d560
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SYSTEM)
+FetchContent_MakeAvailable(physfs)

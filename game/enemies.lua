@@ -112,3 +112,18 @@ game.enemy {
         explode(self, "droneFill", 25)
     end,
 }
+
+-- The wave every game is built from; mods add their own alongside it.
+game.wave {
+    id = "field",
+    run = function(wave)
+        for _ = 1, 3 + wave.number * 2 do
+            wave:spawn("asteroid_large")
+        end
+        if wave.number >= 2 then
+            for _ = 1, math.min(5, wave.number // 2) do
+                wave:spawn("drone", math.random(50, 750), -40)
+            end
+        end
+    end,
+}
