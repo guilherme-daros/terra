@@ -32,6 +32,7 @@ auto collides(const Entity &a, const Entity &b) -> bool {
 }  // namespace
 
 auto World::define(Definition definition) -> void {
+  stale_.erase(definition.id);
   auto &slot = definitions_[definition.id];
   // Replaced in place, so entities that already exist pick up the new hooks.
   if (slot) {
@@ -78,27 +79,49 @@ auto World::fail(const std::string &mod, const std::string &message) -> void {
   if (on_mod_error) on_mod_error(mod, message);
 }
 
-auto World::remove_mod(const std::string &mod) -> void {
-  if (mod.empty()) return;
-  removed_.insert(mod);
+auto World::retire(const std::string &id) -> void {
+  const auto it = definitions_.find(id);
+  if (it == definitions_.end()) return;
   for (auto &slot : slots_) {
-    if (slot->definition->mod == mod) slot->entity->remove();
+    if (slot->definition == it->second.get()) slot->entity->remove();
   }
-  for (auto it = definitions_.begin(); it != definitions_.end();) {
-    if (it->second->mod == mod) {
-      retired_.push_back(std::move(it->second));
-      it = definitions_.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  retired_.push_back(std::move(it->second));
+  definitions_.erase(it);
+}
+
+auto World::drop_extras(const std::string &mod) -> void {
   std::erase_if(weapons_, [&](const auto &entry) { return entry.second->mod == mod; });
   std::erase_if(ships_, [&](const auto &ship) { return ship->mod == mod; });
   std::erase_if(wave_scripts_, [&](const WaveScript &wave) { return wave.mod == mod; });
+}
+
+auto World::remove_mod(const std::string &mod) -> void {
+  if (mod.empty()) return;
+  removed_.insert(mod);
+  std::vector<std::string> ids;
+  for (const auto &[id, definition] : definitions_) {
+    if (definition->mod == mod) ids.push_back(id);
+  }
+  for (const auto &id : ids) retire(id);
+  drop_extras(mod);
   if (Player *p = player()) {
     if (p->weapon.starts_with(mod + ":")) p->weapon.clear();
     if (p->ship.starts_with(mod + ":")) p->ship = ships_.empty() ? std::string() : ships_.front()->id;
   }
+}
+
+auto World::begin_reload(const std::string &mod) -> void {
+  stale_.clear();
+  for (const auto &[id, definition] : definitions_) {
+    if (definition->mod == mod) stale_.insert(id);
+  }
+  drop_extras(mod);
+  std::erase_if(waves_, [&](const auto &wave) { return wave->mod == mod; });
+}
+
+auto World::end_reload() -> void {
+  for (const auto &id : stale_) retire(id);
+  stale_.clear();
 }
 
 auto World::start_wave(int number) -> void {

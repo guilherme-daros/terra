@@ -108,6 +108,10 @@ class World {
   // Drops everything a mod registered and everything it spawned.
   auto remove_mod(const std::string &mod) -> void;
   auto allow_mod(const std::string &mod) -> void { removed_.erase(mod); }
+  // Between these, a mod registers its content again. Entities pick up the new
+  // hooks; whatever it no longer registers is dropped with its entities.
+  auto begin_reload(const std::string &mod) -> void;
+  auto end_reload() -> void;
 
   auto start_wave(int number) -> void;
   auto waves_running() const -> bool { return !waves_.empty(); }
@@ -136,6 +140,8 @@ class World {
   };
 
   auto find(std::string_view id) const -> const Definition &;
+  auto retire(const std::string &id) -> void;
+  auto drop_extras(const std::string &mod) -> void;  // weapons, ships, waves
   auto is_removed(const std::string &mod) const -> bool { return !mod.empty() && removed_.contains(mod); }
   auto fail(const std::string &mod, const std::string &message) -> void;
   auto qualify_player() -> void;
@@ -168,6 +174,7 @@ class World {
   // Definitions of removed mods, kept while their entities are still around.
   std::vector<std::unique_ptr<Definition>> retired_;
   std::set<std::string> removed_;
+  std::set<std::string> stale_;  // ids not yet registered again during a reload
   std::string current_;
   std::mt19937 rng_{std::random_device{}()};
 };

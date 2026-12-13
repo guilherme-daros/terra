@@ -134,4 +134,20 @@ function ui.toast(text, opacity)
     gfx.printf(text, 0, 24, 800, "center", "medium")
 end
 
+function ui.console(lines)
+    gfx.setColor(0, 0, 0, 0.85)
+    gfx.rectangle("fill", 0, 0, 800, 340)
+    colors.set("menuBoxBorder")
+    gfx.rectangle("fill", 0, 340, 800, 2)
+    colors.set("waveText")
+    gfx.print("CONSOLE  (F4 to close)", 12, 8, "bold")
+    colors.set("menuTextBody")
+    local y = 36
+    for i = math.max(1, #lines - 17), #lines do
+        -- One row per entry: tracebacks are cut at the first line break.
+        gfx.print(lines[i]:match("[^\n]*"):sub(1, 105), 12, y, "small")
+        y = y + 16
+    end
+end
+
 return ui

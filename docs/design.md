@@ -1,6 +1,6 @@
 # terra on raylib and luakit
 
-Status: milestones 1 to 4 built. The LÖVE version lives on in `master`'s history.
+Status: milestones 1 to 5 built. The LÖVE version lives on in `master`'s history.
 
 ## Building
 

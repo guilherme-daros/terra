@@ -49,6 +49,9 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/mods" "$<TARGET_FILE_DIR:terra>/mods")
 
 enable_testing()
+# The committed type definitions must match the bindings.
+add_test(NAME defs COMMAND "${CMAKE_COMMAND}" "-DTERRA=$<TARGET_FILE:terra>" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}"
+         "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/defs" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check-defs.cmake")
 add_test(
   NAME make-test-mods
   COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/test-mods" -P
@@ -62,6 +65,10 @@ foreach(test IN LISTS tests)
   if(name STREQUAL "mods")
     add_test(NAME ${name} COMMAND terra --mods "${CMAKE_CURRENT_BINARY_DIR}/test-mods" --test "${test}")
     set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED test-mods)
+  elseif(name STREQUAL "reload")
+    add_test(NAME ${name} COMMAND terra --dev --mods "${CMAKE_CURRENT_BINARY_DIR}/test-mods-live" --test "${test}")
+    set_tests_properties(
+      ${name} PROPERTIES FIXTURES_REQUIRED test-mods ENVIRONMENT "TERRA_LIVE=${CMAKE_CURRENT_BINARY_DIR}/test-mods-live/live")
   else()
     add_test(NAME ${name} COMMAND terra --mods none --test "${test}")
   endif()
