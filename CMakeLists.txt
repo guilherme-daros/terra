@@ -14,7 +14,8 @@ include(cmake/deps.cmake)
 set(LUAKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/native/external/luakit/lib")
 include("${LUAKIT_DIR}/cmake/luakit-embed.cmake")
 
-add_executable(terra host/main.cpp host/api.cpp)
+add_executable(terra host/main.cpp host/api.cpp host/engine.cpp host/gfx.cpp host/input.cpp host/testing.cpp
+  host/world.cpp)
 target_include_directories(terra SYSTEM PRIVATE "${LUAKIT_DIR}")
 target_link_libraries(terra PRIVATE lua54 raylib)
 
@@ -32,5 +33,9 @@ endif()
 luakit_embed_dir(TARGET terra SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/game" NAMESPACE game MODE ${embed_mode})
 
 enable_testing()
-# Runs the game script without opening a window, so it works on CI machines.
-add_test(NAME headless COMMAND terra --headless 120)
+# Scripted tests run without a window, so they work on CI machines.
+file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.lua")
+foreach(test IN LISTS tests)
+  get_filename_component(name "${test}" NAME_WE)
+  add_test(NAME ${name} COMMAND terra --test "${test}")
+endforeach()
