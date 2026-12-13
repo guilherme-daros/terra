@@ -8,6 +8,10 @@ local function write(code)
 end
 
 return function(t)
+    local file = assert(io.open(folder .. "/main.lua", "rb"))
+    local original = file:read("a")
+    file:close()
+
     t.press("return")
     t.step(2)
     for _, e in ipairs(world.list("enemy")) do e:remove() end
@@ -41,4 +45,5 @@ return function(t)
         if line:find("reloading mod live", 1, true) then found = true end
     end
     assert(found, "the console should say what happened")
+    write(original) -- so that the test can be run again
 end
