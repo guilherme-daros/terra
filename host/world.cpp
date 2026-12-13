@@ -1,11 +1,13 @@
 #include "world.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
 #include <raylib.h>
 #include <rlgl.h>
 
+#include "gfx.hpp"
 #include "luakit/userdata.hpp"
 
 namespace terra {
@@ -39,27 +41,136 @@ auto World::define(Definition definition) -> void {
   }
 }
 
-auto World::define_weapon(const std::string &id, Weapon weapon) -> void { weapons_[id] = std::move(weapon); }
+auto World::define_weapon(const std::string &id, Weapon weapon) -> void {
+  weapons_[id] = std::make_shared<const Weapon>(std::move(weapon));
+}
 
-auto World::define_ship(Ship ship) -> void {
-  for (auto &existing : ships_) {
-    if (existing.id == ship.id) {
-      existing = std::move(ship);
+auto World::define_wave(WaveScript wave) -> void {
+  for (auto &existing : wave_scripts_) {
+    if (existing.id == wave.id) {
+      existing = std::move(wave);
       return;
     }
   }
-  ships_.push_back(std::move(ship));
+  wave_scripts_.push_back(std::move(wave));
+}
+
+auto World::qualify(std::string_view name) const -> std::string {
+  if (current_.empty() || name.find(':') != std::string_view::npos) return std::string(name);
+  const std::string own = current_ + ":" + std::string(name);
+  if (definitions_.contains(own) || weapons_.contains(own)) return own;
+  for (const auto &ship : ships_) {
+    if (ship->id == own) return own;
+  }
+  return std::string(name);
+}
+
+// Lets a mod write `player.weapon = "zap"` for its own weapon.
+auto World::qualify_player() -> void {
+  Player *p = current_.empty() ? nullptr : player();
+  if (p == nullptr) return;
+  if (!p->weapon.empty()) p->weapon = qualify(p->weapon);
+  if (!p->ship.empty()) p->ship = qualify(p->ship);
+}
+
+auto World::fail(const std::string &mod, const std::string &message) -> void {
+  remove_mod(mod);
+  if (on_mod_error) on_mod_error(mod, message);
+}
+
+auto World::remove_mod(const std::string &mod) -> void {
+  if (mod.empty()) return;
+  removed_.insert(mod);
+  for (auto &slot : slots_) {
+    if (slot->definition->mod == mod) slot->entity->remove();
+  }
+  for (auto it = definitions_.begin(); it != definitions_.end();) {
+    if (it->second->mod == mod) {
+      retired_.push_back(std::move(it->second));
+      it = definitions_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  std::erase_if(weapons_, [&](const auto &entry) { return entry.second->mod == mod; });
+  std::erase_if(ships_, [&](const auto &ship) { return ship->mod == mod; });
+  std::erase_if(wave_scripts_, [&](const WaveScript &wave) { return wave.mod == mod; });
+  if (Player *p = player()) {
+    if (p->weapon.starts_with(mod + ":")) p->weapon.clear();
+    if (p->ship.starts_with(mod + ":")) p->ship = ships_.empty() ? std::string() : ships_.front()->id;
+  }
+}
+
+auto World::start_wave(int number) -> void {
+  waves_.clear();
+  for (const auto &script : wave_scripts_) {
+    if (number < script.after) continue;
+    auto *L = L_;
+    script.run.push(L);
+    auto wave = std::make_unique<RunningWave>(
+        RunningWave{script.mod, 0.0F, number, 0.0F, false, luakit::Coroutine::from_stack(L, -1)});
+    luakit::core::pop(L, 1);
+    waves_.push_back(std::move(wave));
+  }
+}
+
+// Each resume is its own call from C++, so a wave script has its own budget.
+auto World::run_waves(float dt) -> void {
+  for (std::size_t i = 0; i < waves_.size(); ++i) {
+    RunningWave &wave = *waves_[i];
+    if (is_removed(wave.mod)) continue;
+    wave.age += dt;
+    wave.sleeping -= dt;
+    if (wave.sleeping > 0.0F || wave.coroutine.done()) continue;
+    const std::string previous = std::exchange(current_, wave.mod);
+    try {
+      const auto pause = wave.started ? wave.coroutine.resume<float>() : wave.coroutine.resume<float>(Wave{wave.number});
+      wave.started = true;
+      wave.sleeping = pause.value_or(0.0F);
+    } catch (const luakit::Error &error) {
+      current_ = previous;
+      if (wave.mod.empty()) throw;
+      fail(wave.mod, error.what());
+      continue;
+    }
+    qualify_player();
+    current_ = previous;
+  }
+  std::erase_if(waves_, [this](const std::unique_ptr<RunningWave> &wave) {
+    // A mod may not hold the next wave back for ever.
+    return is_removed(wave->mod) || wave->coroutine.done() || (!wave->mod.empty() && wave->age > 60.0F);
+  });
+}
+
+auto World::spawn_at_edge(std::string_view id) -> Entity * {
+  std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+  const bool side = unit(rng_) < 0.5F;
+  const bool far = unit(rng_) < 0.5F;
+  const float x = side ? (far ? k_width + 30.0F : -30.0F) : unit(rng_) * k_width;
+  const float y = side ? unit(rng_) * k_height : (far ? k_height + 30.0F : -30.0F);
+  return spawn(id, x, y);
+}
+
+auto World::define_ship(Ship ship) -> void {
+  auto added = std::make_shared<const Ship>(std::move(ship));
+  for (auto &existing : ships_) {
+    if (existing->id == added->id) {
+      existing = std::move(added);
+      return;
+    }
+  }
+  ships_.push_back(std::move(added));
 }
 
 auto World::ships() const -> std::vector<std::string> {
   std::vector<std::string> ids;
-  for (const auto &ship : ships_) ids.push_back(ship.id);
+  for (const auto &ship : ships_) ids.push_back(ship->id);
   return ids;
 }
 
 auto World::ship(std::string_view id) const -> const Ship & {
   for (const auto &ship : ships_) {
-    if (ship.id == id) return ship;
+    if (ship->id == id) return *ship;
   }
   throw luakit::Error("no ship called '" + std::string(id) + "'");
 }
@@ -79,7 +190,8 @@ auto World::find(std::string_view id) const -> const Definition & {
 }
 
 auto World::spawn(std::string_view id, float x, float y) -> Entity * {
-  const Definition &definition = find(id);
+  const Definition &definition = find(qualify(id));
+  if (slots_.size() >= k_max_entities) throw luakit::Error("too many entities");
   auto slot = std::make_unique<Slot>();
   slot->definition = &definition;
 
@@ -112,11 +224,33 @@ auto World::spawn(std::string_view id, float x, float y) -> Entity * {
   }
 
   slots_.push_back(std::move(slot));
-  if (definition.spawn) definition.spawn.call<void>(entity);
+  // A mod's hook never runs inside someone else's call: its error or runaway
+  // loop would be charged to them. It runs at the next step instead.
+  if (definition.spawn) {
+    if (definition.mod.empty() || definition.mod == current_) {
+      invoke(definition.mod, definition.spawn, entity);
+    } else {
+      pending_.push_back(entity);
+    }
+  }
   return entity;
 }
 
 auto World::step(float dt, const luakit::Function &collide) -> void {
+  std::vector<Entity *> pending;
+  pending.swap(pending_);
+  for (Entity *entity : pending) {
+    if (!entity->alive) continue;
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+      if (slots_[i]->entity.get() == entity) {
+        const Definition &definition = *slots_[i]->definition;
+        invoke(definition.mod, definition.spawn, entity);
+        break;
+      }
+    }
+  }
+  run_waves(dt);
+
   // Hooks may spawn, which grows slots_, so index up to the size we started at.
   const std::size_t count = slots_.size();
   for (std::size_t i = 0; i < count; ++i) {
@@ -125,7 +259,7 @@ auto World::step(float dt, const luakit::Function &collide) -> void {
     entity.x += entity.vx * dt;
     entity.y += entity.vy * dt;
     const Definition &definition = *slots_[i]->definition;
-    if (definition.update) definition.update.call<void>(&entity, dt);
+    invoke(definition.mod, definition.update, &entity, dt);
     if (entity.kind == Kind::player && entity.alive) run_player(static_cast<Player &>(entity), dt);
   }
 
@@ -133,7 +267,9 @@ auto World::step(float dt, const luakit::Function &collide) -> void {
     if (!a->alive || !b->alive) continue;
     if (a->kind == Kind::pickup) {
       const Definition &definition = find(a->type);
-      if (definition.apply) definition.apply.call<void>(b);
+      // A mod removed earlier this frame has no definition left, and its
+      // pickups are already dead, so this lookup cannot miss.
+      invoke(definition.mod, definition.apply, b);
       a->destroy();
     } else {
       collide.call<void>(a, b);
@@ -156,9 +292,13 @@ auto World::run_player(Player &player, float dt) -> void {
   }
   if (!player.firing || player.cooldown > 0.0F) return;
   const auto it = weapons_.find(player.weapon.empty() ? std::string("single") : player.weapon);
-  if (it == weapons_.end()) throw luakit::Error("no weapon called '" + player.weapon + "'");
-  player.cooldown = it->second.interval;
-  it->second.fire.call<void>(&player);
+  if (it == weapons_.end()) {
+    player.weapon.clear();  // unknown, or its mod is gone
+    return;
+  }
+  const std::shared_ptr<const Weapon> weapon = it->second;
+  player.cooldown = weapon->interval;
+  invoke(weapon->mod, weapon->fire, &player);
 }
 
 auto World::collisions() const -> std::vector<std::pair<Entity *, Entity *>> {
@@ -167,20 +307,24 @@ auto World::collisions() const -> std::vector<std::pair<Entity *, Entity *>> {
   constexpr float k_cell = 64.0F;
   std::map<std::pair<int, int>, std::vector<Entity *>> grid;
   float largest = 0.0F;
-  const auto cell = [](float v) { return static_cast<int>(std::floor(v / k_cell)); };
+  // Scripts can write any number into a position or radius; bound them so that
+  // none can stall the search.
+  const auto bounded = [](float v, float low, float high) { return std::isfinite(v) ? std::clamp(v, low, high) : low; };
+  const auto cell = [&](float v) { return static_cast<int>(std::floor(bounded(v, -2000.0F, 3000.0F) / k_cell)); };
+  const auto size = [&](const Entity &e) { return bounded(e.radius, 0.0F, 200.0F); };
 
   for (const auto &slot : slots_) {
     Entity *e = slot->entity.get();
     if (!e->alive) continue;
     grid[{cell(e->x), cell(e->y)}].push_back(e);
-    largest = std::max(largest, e->radius);
+    largest = std::max(largest, size(*e));
   }
 
   std::vector<std::pair<Entity *, Entity *>> pairs;
   for (const auto &slot : slots_) {
     Entity *a = slot->entity.get();
     if (!a->alive || a->kind == Kind::player) continue;
-    const float reach = a->radius + largest;
+    const float reach = size(*a) + largest;
     for (int cx = cell(a->x - reach); cx <= cell(a->x + reach); ++cx) {
       for (int cy = cell(a->y - reach); cy <= cell(a->y + reach); ++cy) {
         const auto it = grid.find({cx, cy});
@@ -189,7 +333,7 @@ auto World::collisions() const -> std::vector<std::pair<Entity *, Entity *>> {
           if (!collides(*a, *b)) continue;
           const float dx = a->x - b->x;
           const float dy = a->y - b->y;
-          const float r = a->radius + b->radius;
+          const float r = size(*a) + size(*b);
           if (dx * dx + dy * dy < r * r) pairs.emplace_back(a, b);
         }
       }
@@ -204,15 +348,25 @@ auto World::sweep() -> void {
     Slot &slot = *slots_[i];
     if (slot.entity->alive || !slot.entity->killed) continue;
     slot.entity->killed = false;
-    if (slot.definition->death) slot.definition->death.call<void>(slot.entity.get());
+    invoke(slot.definition->mod, slot.definition->death, slot.entity.get());
   }
 
   std::erase_if(slots_, [this](const std::unique_ptr<Slot> &slot) {
     if (slot->entity->alive) return false;
+    std::erase(pending_, slot->entity.get());
     // A script still holding the object gets an error, not freed memory.
     luakit::Userdata<Entity>::invalidate(L_, slot->entity.get());
     return true;
   });
+}
+
+// Whatever the script leaves on the transform stack is undone.
+auto World::draw_part(const std::string &owner, const luakit::Function &function, Entity *entity) -> void {
+  const int depth = transform_depth();
+  set_transform_floor(depth);
+  invoke(owner, function, entity);
+  unwind_transforms(depth);
+  set_transform_floor(0);
 }
 
 auto World::draw_slot(const Slot &slot) -> void {
@@ -220,10 +374,15 @@ auto World::draw_slot(const Slot &slot) -> void {
   rlPushMatrix();
   rlTranslatef(entity->x, entity->y, 0.0F);
   rlRotatef(entity->angle * RAD2DEG, 0.0F, 0.0F, 1.0F);
-  if (slot.definition->draw) slot.definition->draw.call<void>(entity);
+  draw_part(slot.definition->mod, slot.definition->draw, entity);
   if (entity->kind == Kind::player) {
-    const auto &hull = static_cast<Player *>(entity)->ship;
-    if (!hull.empty()) ship(hull).draw.call<void>(entity);
+    const std::string hull = static_cast<Player *>(entity)->ship;
+    for (const auto &candidate : ships_) {
+      if (candidate->id != hull) continue;
+      const std::shared_ptr<const Ship> chosen = candidate;
+      draw_part(chosen->mod, chosen->draw, entity);
+      break;
+    }
   }
   rlPopMatrix();
 }
@@ -242,6 +401,7 @@ auto World::draw(const Particles &particles) -> void {
 }
 
 auto World::clear() -> void {
+  waves_.clear();
   for (auto &slot : slots_) slot->entity->remove();
 }
 

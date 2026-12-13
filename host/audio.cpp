@@ -11,6 +11,7 @@ namespace {
 
 constexpr int k_rate = 44100;
 constexpr int k_overlap = 6;
+constexpr std::size_t k_max_voices = 128;
 constexpr float k_two_pi = 6.28318530718F;
 
 // Calls wave(time, progress) once per sample.
@@ -60,7 +61,23 @@ auto Audio::arpeggio(const std::string &name, const std::vector<float> &notes, f
       }));
 }
 
+auto Audio::decode(const std::string &name, const std::string &extension, const std::string &bytes) -> void {
+  Wave wave = LoadWaveFromMemory(extension.c_str(), reinterpret_cast<const unsigned char *>(bytes.data()),
+                                 static_cast<int>(bytes.size()));
+  if (wave.data == nullptr) throw luakit::Error("cannot decode sound '" + name + "'");
+  if (wave.frameCount > wave.sampleRate * 10) {
+    UnloadWave(wave);
+    throw luakit::Error("sound '" + name + "' is longer than 10 seconds");
+  }
+  WaveFormat(&wave, k_rate, 16, 1);
+  const auto *data = static_cast<const short *>(wave.data);
+  std::vector<short> samples(data, data + wave.frameCount);
+  UnloadWave(wave);
+  add(name, std::move(samples));
+}
+
 auto Audio::add(const std::string &name, std::vector<short> samples) -> void {
+  if (!voices_.contains(name) && voices_.size() >= k_max_voices) throw luakit::Error("too many sounds");
   Voice &voice = voices_[name];
   release(voice);
   voice.samples = std::move(samples);

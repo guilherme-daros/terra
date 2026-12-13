@@ -24,9 +24,10 @@ include("${LUAKIT_DIR}/cmake/luakit-embed.cmake")
 
 add_executable(terra host/main.cpp host/api.cpp host/engine.cpp host/gfx.cpp host/input.cpp host/testing.cpp
   host/world.cpp host/audio.cpp host/effects.cpp host/fonts.cpp
-  host/postfx.cpp)
+  host/postfx.cpp host/mods.cpp)
 target_include_directories(terra SYSTEM PRIVATE "${LUAKIT_DIR}")
-target_link_libraries(terra PRIVATE lua54 raylib)
+target_link_libraries(terra PRIVATE lua54 raylib physfs-static)
+target_include_directories(terra SYSTEM PRIVATE "${physfs_SOURCE_DIR}/src")
 
 if(MSVC)
   target_compile_options(terra PRIVATE /W4 /Zi)
@@ -48,11 +49,27 @@ endforeach()
 terra_embed(terra font_regular_ttf "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/JetBrainsMonoNerdFont-Regular.ttf")
 terra_embed(terra font_bold_ttf "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/JetBrainsMonoNerdFont-Bold.ttf")
 
+# Sample mods sit beside the executable, where the game looks for them.
+add_custom_command(
+  TARGET terra
+  POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/mods" "$<TARGET_FILE_DIR:terra>/mods")
+
 enable_testing()
+add_test(
+  NAME make-test-mods
+  COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/test-mods" -P
+          "${CMAKE_CURRENT_SOURCE_DIR}/cmake/test-mods.cmake")
+set_tests_properties(make-test-mods PROPERTIES FIXTURES_SETUP test-mods)
 # Scripted tests run without a window, so they work on CI machines.
 file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.lua")
 list(FILTER tests EXCLUDE REGEX "/render\\.lua$")  # needs a window
 foreach(test IN LISTS tests)
   get_filename_component(name "${test}" NAME_WE)
-  add_test(NAME ${name} COMMAND terra --test "${test}")
+  if(name STREQUAL "mods")
+    add_test(NAME ${name} COMMAND terra --mods "${CMAKE_CURRENT_BINARY_DIR}/test-mods" --test "${test}")
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED test-mods)
+  else()
+    add_test(NAME ${name} COMMAND terra --mods none --test "${test}")
+  endif()
 endforeach()

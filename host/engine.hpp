@@ -9,6 +9,7 @@
 #include "luakit/interpreter.hpp"
 #include "luakit/script.hpp"
 #include "luakit/table.hpp"
+#include "mods.hpp"
 #include "postfx.hpp"
 #include "world.hpp"
 
@@ -25,6 +26,8 @@ class Engine {
   auto operator=(const Engine &) -> Engine & = delete;
 
   auto load_game() -> void;
+  // Loads mods from these directories, after the base game.
+  auto load_mods(const std::vector<std::string> &directories) -> void;
   auto update(float dt) -> void;
   auto draw() -> void;   // the scene, which post-processing is applied to
   auto toast() -> void;  // drawn on top of the processed picture
@@ -37,6 +40,7 @@ class Engine {
   Starfield stars{World::k_width, World::k_height, 140};
   Audio audio;
   PostFx fx;
+  Mods mods{*this};  // uses lua, so must stay below it
   bool quit = false;
   float time = 0.0F;
 

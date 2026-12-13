@@ -5,6 +5,9 @@
 
 #include "engine.hpp"
 #include "gfx.hpp"
+#include "luakit/coroutine.hpp"
+#include "luakit/function.hpp"
+#include "luakit/variadic.hpp"
 #include "luakit/class.hpp"
 #include "luakit/library.hpp"
 
@@ -33,13 +36,67 @@ auto ships() -> std::vector<std::string> { return g_engine->world.ships(); }
 auto ship_name(const std::string &id) -> std::string { return g_engine->world.ship(id).name; }
 auto powerups() -> std::vector<std::string> { return g_engine->world.powerups(); }
 
+// Content registered by a mod is named "mod:id", and only while it loads.
+auto own_id(const luakit::Table &spec) -> std::string {
+  const auto id = spec.get<std::string>("id");
+  const std::string &mod = g_engine->world.current_mod();
+  if (mod.empty()) return id;
+  if (!g_engine->mods.loading()) throw luakit::Error("content can only be registered while the mod loads");
+  if (id.empty() || id.find(':') != std::string::npos) throw luakit::Error("bad id '" + id + "'");
+  return mod + ":" + id;
+}
+
 auto define_weapon(const luakit::Table &spec) -> void {
-  g_engine->world.define_weapon(spec.get<std::string>("id"),
-                                {spec.get_or<float>("interval", 0.15F), spec.get<luakit::Function>("fire")});
+  const float interval = std::clamp(spec.get_or<float>("interval", 0.15F), 0.03F, 10.0F);
+  g_engine->world.define_weapon(own_id(spec), {g_engine->world.current_mod(), interval, spec.get<luakit::Function>("fire")});
 }
 auto define_ship(const luakit::Table &spec) -> void {
-  const auto id = spec.get<std::string>("id");
-  g_engine->world.define_ship({id, spec.get_or<std::string>("name", id), spec.get<luakit::Function>("draw")});
+  const auto id = own_id(spec);
+  g_engine->world.define_ship(
+      {id, g_engine->world.current_mod(), spec.get_or<std::string>("name", id), spec.get<luakit::Function>("draw")});
+}
+auto define_wave(const luakit::Table &spec) -> void {
+  g_engine->world.define_wave(
+      {own_id(spec), g_engine->world.current_mod(), spec.get_or<int>("after", 1), spec.get<luakit::Function>("run")});
+}
+
+auto start_wave(int number) -> void { g_engine->world.start_wave(number); }
+auto waves_running() -> bool { return g_engine->world.waves_running(); }
+
+auto wave_spawn(Wave &, const std::string &id, std::optional<float> x, std::optional<float> y) -> Entity * {
+  if (x && y) return g_engine->world.spawn(id, *x, *y);
+  return g_engine->world.spawn_at_edge(id);
+}
+// Yields the pause back to the engine, which resumes the script after it.
+auto wave_sleep(Wave &, float seconds) -> float { return seconds > 0.0F ? std::min(seconds, 3600.0F) : 0.0F; }
+
+// Mod file access, always relative to the running mod.
+auto include_mod(const std::string &path) -> void { g_engine->mods.include(path); }
+
+auto suffix(const std::string &path, std::initializer_list<const char *> allowed) -> std::string {
+  for (const char *end : allowed) {
+    if (path.ends_with(end)) return end;
+  }
+  throw luakit::Error("unsupported file type: " + path);
+}
+
+auto own_name(const std::string &name) -> std::string {
+  const std::string &mod = g_engine->world.current_mod();
+  return mod.empty() ? name : mod + ":" + name;
+}
+
+auto image(const std::string &path) -> int {
+  const std::string extension = suffix(path, {".png"});
+  std::string bytes = g_engine->mods.read(path);
+  // A tiny file can describe an enormous picture: check the header first.
+  if (bytes.size() < 24) throw luakit::Error("not a PNG: " + path);
+  const auto size = [&](std::size_t at) {
+    std::uint32_t value = 0;
+    for (std::size_t i = at; i < at + 4; ++i) value = value << 8 | static_cast<unsigned char>(bytes[i]);
+    return value;
+  };
+  if (size(16) > 2048 || size(20) > 2048) throw luakit::Error(path + " is larger than 2048 pixels");
+  return add_image(own_name(path), extension, std::move(bytes));
 }
 
 auto emit(float x, float y, int count, float r, float g, float b, float min_speed, float max_speed, float min_life,
@@ -49,21 +106,41 @@ auto emit(float x, float y, int count, float r, float g, float b, float min_spee
                            max_life, size);
 }
 auto update_particles(float dt) -> void { g_engine->particles.update(dt); }
-auto draw_particles() -> void { g_engine->particles.draw(); }
+auto draw_particles() -> void { g_engine->particles.draw(); }  // base game only
 auto clear_particles() -> void { g_engine->particles.clear(); }
 auto draw_stars() -> void { g_engine->stars.draw(); }
 
 auto laser(const std::string &name, float from, float to, float duration) -> void {
-  g_engine->audio.laser(name, from, to, duration);
+  g_engine->audio.laser(own_name(name), from, to, duration);
 }
-auto noise(const std::string &name, float duration) -> void { g_engine->audio.noise(name, duration); }
+auto noise(const std::string &name, float duration) -> void { g_engine->audio.noise(own_name(name), duration); }
 auto tone(const std::string &name, float from, float to, float duration, const std::string &wave) -> void {
-  g_engine->audio.tone(name, from, to, duration, wave);
+  g_engine->audio.tone(own_name(name), from, to, duration, wave);
 }
 auto arpeggio(const std::string &name, const std::vector<float> &notes, float duration) -> void {
-  g_engine->audio.arpeggio(name, notes, duration);
+  g_engine->audio.arpeggio(own_name(name), notes, duration);
 }
-auto play(const std::string &name) -> void { g_engine->audio.play(name); }
+auto load_sound(const std::string &name, const std::string &path) -> void {
+  const std::string extension = suffix(path, {".wav", ".ogg"});
+  g_engine->audio.decode(own_name(name), extension, g_engine->mods.read(path));
+}
+// A mod's own sound if it has one by this name, else the base game's.
+auto play(const std::string &name) -> void {
+  const std::string own = own_name(name);
+  g_engine->audio.play(g_engine->audio.has(own) ? own : name);
+}
+
+auto mod_ids() -> std::vector<std::string> {
+  std::vector<std::string> ids;
+  for (const auto &mod : g_engine->mods.list()) ids.push_back(mod.id.empty() ? mod.name : mod.id);
+  return ids;
+}
+auto mod_error(const std::string &id) -> std::string {
+  for (const auto &mod : g_engine->mods.list()) {
+    if (mod.id == id || (mod.id.empty() && mod.name == id)) return mod.error;
+  }
+  throw luakit::Error("no mod called '" + id + "'");
+}
 
 auto toggle(Effect effect) -> bool {
   PostFx &fx = g_engine->fx;
@@ -74,11 +151,14 @@ auto toggle(Effect effect) -> bool {
 auto aberrate(float amount) -> void { g_engine->fx.aberrate(amount); }
 auto shake(float magnitude, float duration) -> void { g_engine->shake(magnitude, duration); }
 
+auto own_id(const luakit::Table &spec) -> std::string;
+
 auto define(Kind kind, const luakit::Table &spec) -> void {
   Definition d;
   d.kind = kind;
-  d.id = spec.get<std::string>("id");
-  d.radius = spec.get_or<float>("radius", d.radius);
+  d.id = own_id(spec);
+  d.mod = g_engine->world.current_mod();
+  d.radius = std::clamp(spec.get_or<float>("radius", d.radius), 0.0F, 200.0F);
   d.hp = spec.get_or<int>("hp", d.hp);
   d.score = spec.get_or<int>("score", d.score);
   d.contact_damage = spec.get_or<float>("contact_damage", d.contact_damage);
@@ -141,6 +221,11 @@ auto register_classes(luakit::core::State *L) -> void {
       .build();
   luakit::Class<Bullet>(L, "world").prop<&Bullet::hostile>("hostile").build();
   luakit::Class<Pickup>(L, "world").prop<&Pickup::life>("life").build();
+  luakit::Class<Wave>(L, "world")
+      .accessor<&Wave::get_number>("number")
+      .raw_method("spawn", luakit::fn<wave_spawn>)
+      .raw_method("sleep", luakit::yielding<wave_sleep>)
+      .build();
 }
 
 auto open_world(luakit::core::State *L) -> int {
@@ -153,6 +238,8 @@ auto open_world(luakit::core::State *L) -> int {
       .fn<ships>("ships")
       .fn<ship_name>("shipName")
       .fn<powerups>("powerups")
+      .fn<start_wave>("startWave")
+      .fn<waves_running>("wavesRunning")
       .build_module();
 }
 
@@ -164,6 +251,7 @@ auto open_game(luakit::core::State *L) -> int {
       .fn<define_powerup>("powerup")
       .fn<define_weapon>("weapon")
       .fn<define_ship>("ship")
+      .fn<define_wave>("wave")
       .build_module();
 }
 
@@ -184,8 +272,13 @@ auto open_audio(luakit::core::State *L) -> int {
       .fn<noise>("noise")
       .fn<tone>("tone")
       .fn<arpeggio>("arpeggio")
+      .fn<load_sound>("load")
       .fn<play>("play")
       .build_module();
+}
+
+auto open_mods(luakit::core::State *L) -> int {
+  return luakit::Library(L, "mods").fn<mod_ids>("ids").fn<mod_error>("error").build_module();
 }
 
 auto open_fx(luakit::core::State *L) -> int {
@@ -217,13 +310,25 @@ auto register_api(Engine &engine) -> void {
       .preload({"particles", open_particles})
       .preload({"stars", open_stars})
       .preload({"audio", open_audio})
-      .preload({"fx", open_fx});
+      .preload({"fx", open_fx})
+      .preload({"mods", open_mods});
   engine.lua.script(
       "gfx, world, game, input, app = require('gfx'), require('world'), require('game'), "
       "require('input'), require('app')\n"
       "particles, stars, audio, fx = require('particles'), require('stars'), require('audio'), require('fx')\n"
-      "include = app.include",
+      "include = app.include\n"
+      "mods = require('mods')\n"
+      ,
       "=api");
+  // Additions that only make sense on tables that exist by now.
+  auto gfx = engine.lua.global<luakit::Table>("gfx");
+  luakit::core::State *L = engine.lua.raw();
+  gfx.push(L);
+  luakit::core::pushcfunction(L, luakit::fn<image>);
+  luakit::core::setfield(L, -2, "image");
+  luakit::core::pop(L, 1);
+  luakit::core::pushcfunction(L, luakit::fn<include_mod>);
+  luakit::core::setglobal(L, "include_mod");
 }
 
 }  // namespace terra

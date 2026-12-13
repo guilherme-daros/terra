@@ -17,6 +17,9 @@ class Audio {
   auto tone(const std::string &name, float from, float to, float duration, const std::string &wave) -> void;
   auto arpeggio(const std::string &name, const std::vector<float> &notes, float duration) -> void;
   auto play(const std::string &name) -> void;
+  // A sound from a .wav or .ogg file already in memory.
+  auto decode(const std::string &name, const std::string &extension, const std::string &bytes) -> void;
+  auto has(const std::string &name) const -> bool { return voices_.contains(name); }
 
   auto open() -> void;
   auto close() -> void;

@@ -5,18 +5,21 @@
 //   terra --window --test FILE  the same, drawing every frame
 //   terra --frames N            open the window, quit after N frames
 //   terra --screenshot FILE     save the last frame of --frames to FILE
+//   terra --mods DIR            load mods from DIR instead of the usual places
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <raylib.h>
 #include <rlgl.h>
 
 #include "engine.hpp"
 #include "fonts.hpp"
+#include "gfx.hpp"
 #include "testing.hpp"
 
 namespace {
@@ -29,6 +32,7 @@ struct Options {
   bool window = false;
   int frames = 0;
   const char *screenshot = nullptr;
+  std::vector<std::string> mods;
 };
 
 auto parse(int argc, char **argv) -> Options {
@@ -40,6 +44,7 @@ auto parse(int argc, char **argv) -> Options {
     if (flag == "--test" && value != nullptr) options.test = argv[++i];
     if (flag == "--frames" && value != nullptr) options.frames = std::atoi(argv[++i]);
     if (flag == "--screenshot" && value != nullptr) options.screenshot = argv[++i];
+    if (flag == "--mods" && value != nullptr) options.mods.emplace_back(argv[++i]);
   }
   return options;
 }
@@ -62,6 +67,7 @@ class Window {
   auto operator=(const Window &) -> Window & = delete;
   ~Window() {
     engine_.audio.close();
+    terra::unload_images();
     engine_.fx.unload();
     terra::unload_fonts();
     CloseWindow();
@@ -89,6 +95,7 @@ class Window {
 auto run(const Options &options) -> int {
   terra::Engine engine(luakit::Limits{.memory = std::size_t{256} << 20, .instructions = 10'000'000});
   engine.load_game();
+  engine.load_mods(options.mods.empty() ? terra::Mods::default_directories() : options.mods);
 
   if (options.test != nullptr) {
     if (!options.window) return terra::run_test(engine, options.test, {});

@@ -35,19 +35,18 @@ end
 local function start_wave(number)
     wave, wave_delay, banner = number, nil, BANNER
     audio.play("powerup")
-    for _ = 1, 3 + number * 2 do
-        -- Along the edges, just off screen.
-        if math.random() < 0.5 then
-            world.spawn("asteroid_large", math.random() < 0.5 and -30 or 830, math.random(0, 600))
-        else
-            world.spawn("asteroid_large", math.random(0, 800), math.random() < 0.5 and -30 or 630)
-        end
+    world.startWave(number)
+end
+
+local function mod_summary()
+    local loaded, failed = 0, 0
+    for _, id in ipairs(mods.ids()) do
+        if mods.error(id) == "" then loaded = loaded + 1 else failed = failed + 1 end
     end
-    if number >= 2 then
-        for _ = 1, math.min(5, number // 2) do
-            world.spawn("drone", math.random(50, 750), -40)
-        end
-    end
+    if loaded + failed == 0 then return nil end
+    local text = string.format("%d mod%s loaded", loaded, loaded == 1 and "" or "s")
+    if failed > 0 then text = text .. string.format(", %d switched off", failed) end
+    return text
 end
 
 local function restart()
@@ -115,7 +114,7 @@ return {
 
         particles.update(dt)
         banner = banner - dt
-        if world.count("enemy") == 0 then
+        if world.count("enemy") == 0 and not world.wavesRunning() then
             wave_delay = (wave_delay or 2.0) - dt
             if wave_delay <= 0 then start_wave(wave + 1) end
         end
@@ -178,7 +177,7 @@ return {
     overlay = function()
         local player = world.player()
         if state == "menu" then
-            ui.menu()
+            ui.menu(mod_summary())
         elseif state == "gameover" then
             particles.draw()
             ui.overlay("GAME OVER", "Final Score: " .. score .. "  |  Wave Reached: " .. wave ..

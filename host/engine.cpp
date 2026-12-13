@@ -4,6 +4,7 @@
 #include <rlgl.h>
 
 #include "game_scripts.hpp"
+#include "gfx.hpp"
 
 namespace terra {
 
@@ -13,6 +14,7 @@ auto base_script(const std::string &name) -> luakit::Script { return luakit::gam
 Engine::Engine(const luakit::Limits &limits) : lua(limits), world(lua.raw()) {
   lua.openlibs();
   register_api(*this);
+  world.on_mod_error = [this](const std::string &mod, const std::string &message) { mods.disable(mod, message); };
 }
 
 auto Engine::load_game() -> void {
@@ -25,6 +27,8 @@ auto Engine::load_game() -> void {
   overlay_ = game.get<luakit::Function>("overlay");
   toast_ = game.get<luakit::Function>("toast");
 }
+
+auto Engine::load_mods(const std::vector<std::string> &directories) -> void { mods.load(directories); }
 
 auto Engine::update(float dt) -> void {
   time += dt;
@@ -43,13 +47,19 @@ auto Engine::draw() -> void {
     const auto offset = [this] { return static_cast<float>(GetRandomValue(-500, 500)) / 1000.0F * shake_magnitude_; };
     rlTranslatef(offset(), offset(), 0.0F);
   }
+  set_drawing(true);
   // background() says whether the world should be drawn over it.
   if (background_.call<bool>()) world.draw(particles);
   overlay_.call<void>();
+  set_drawing(false);
   rlPopMatrix();
 }
 
-auto Engine::toast() -> void { toast_.call<void>(); }
+auto Engine::toast() -> void {
+  set_drawing(true);
+  toast_.call<void>();
+  set_drawing(false);
+}
 
 auto Engine::shake(float magnitude, float duration) -> void {
   shake_magnitude_ = magnitude;
