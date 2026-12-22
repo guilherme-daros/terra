@@ -1,7 +1,7 @@
 # What a player gets: `cmake --install <build> --component game --prefix <dir>`.
 install(TARGETS terra RUNTIME DESTINATION . COMPONENT game)
 install(DIRECTORY mods/ DESTINATION mods COMPONENT game)
-install(FILES README.md docs/THIRD_PARTY.md DESTINATION . COMPONENT game)
+install(FILES README.md LICENSE.md docs/THIRD_PARTY.md DESTINATION . COMPONENT game)
 install(
   FILES "${raylib_SOURCE_DIR}/LICENSE"
   DESTINATION licenses
